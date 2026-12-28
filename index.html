@@ -1,0 +1,303 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#1c2030" />
+  <meta name="description" content="Premium glassmorphism weather dashboard — 100% static, built with HTML, Tailwind CSS and vanilla JavaScript using local mock data." />
+  <title>Weather — Premium Dashboard</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Ccircle cx='12' cy='12' r='6' fill='%23FFC83D'/%3E%3Cg stroke='%23FFC83D' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='M12 1.5v3M12 19.5v3M1.5 12h3M19.5 12h3M4.6 4.6l2.1 2.1M17.3 17.3l2.1 2.1M4.6 19.4l2.1-2.1M17.3 6.7l2.1-2.1'/%3E%3C/g%3E%3C/svg%3E" />
+
+  <!-- Tailwind CSS via the official Play CDN: no build step, works with any static server (e.g. VS Code Live Server) -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['"Segoe UI Variable Text"', '"Segoe UI"', 'system-ui', '-apple-system', 'BlinkMacSystemFont', 'Roboto', '"Helvetica Neue"', 'Arial', 'sans-serif'],
+          },
+        },
+      },
+    };
+  </script>
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+
+<body data-weather="moderate-rain" data-time="evening">
+
+  <!-- ======================================================================
+       Atmospheric background (sky, lighting, clouds, particles, fog, lightning)
+       ====================================================================== -->
+  <div class="bg-scene" aria-hidden="true">
+    <div class="layer sky"></div>
+    <div class="layer tint"></div>
+    <div class="layer dim"></div>
+    <div class="layer glow"></div>
+    <div class="rays"><div class="rays-inner"></div></div>
+    <div class="layer scene">
+      <div class="hills"></div>
+      <div class="bridge"></div>
+      <div class="bokeh"></div>
+    </div>
+    <div class="layer clouds">
+      <div class="cloud c1"></div>
+      <div class="cloud c2"></div>
+      <div class="cloud c3"></div>
+      <div class="cloud c4"></div>
+      <div class="cloud c5"></div>
+    </div>
+    <canvas id="fxCanvas"></canvas>
+    <div class="layer fog">
+      <div class="fog-layer f1"></div>
+      <div class="fog-layer f2"></div>
+      <div class="fog-layer f3"></div>
+    </div>
+    <div class="lightning" id="lightning"></div>
+    <div class="layer grain"></div>
+  </div>
+
+  <!-- ======================================================================
+       Application window
+       ====================================================================== -->
+  <div class="app-shell">
+    <section class="app-window" id="appWindow" aria-label="Weather dashboard">
+
+      <!-- Top bar: window controls, search, menu & actions -->
+      <header class="topbar relative px-3 pt-3 lg:px-6 lg:pt-3">
+        <div class="window-controls hidden lg:flex">
+          <button type="button" class="win-btn" data-win="minimize" aria-label="Minimize window"><span data-icon="minimize"></span></button>
+          <button type="button" class="win-btn" data-win="maximize" aria-label="Maximize window"><span data-icon="maximize"></span></button>
+          <button type="button" class="win-btn win-close" data-win="close" aria-label="Close window"><span data-icon="close"></span></button>
+        </div>
+
+        <div class="topbar-row relative z-20 flex items-center gap-1.5 lg:block lg:gap-0">
+          <button type="button" class="icon-btn lg:absolute lg:left-0 lg:top-[62px]" data-action="menu" aria-label="Locations" aria-controls="locationsDrawer">
+            <span data-icon="menu"></span>
+          </button>
+
+          <div class="search-box relative mx-auto w-full max-w-[380px] flex-1 lg:flex-none">
+            <input id="searchInput" type="text" class="search-input" placeholder="Search a place" autocomplete="off" spellcheck="false"
+                   role="combobox" aria-expanded="false" aria-controls="searchResults" aria-autocomplete="list" />
+            <button type="button" class="search-btn" id="searchBtn" aria-label="Search"><span data-icon="search"></span></button>
+            <div id="searchResults" class="search-dropdown hidden" role="listbox" aria-label="Places"></div>
+          </div>
+
+          <div class="topbar-actions relative flex items-center gap-0.5 lg:absolute lg:right-0 lg:top-[62px]">
+            <button type="button" class="icon-btn hidden lg:grid" data-action="feedback" aria-label="Send feedback" aria-controls="feedbackPop">
+              <span data-icon="smile"></span>
+            </button>
+            <span class="divider hidden lg:block"></span>
+            <button type="button" class="icon-btn" data-action="settings" aria-label="Settings and scenario" aria-controls="settingsDrawer">
+              <span data-icon="settings"></span>
+            </button>
+            <button type="button" class="icon-btn" data-action="more" aria-label="More options" aria-controls="moreMenu" aria-haspopup="menu">
+              <span data-icon="more"></span>
+            </button>
+
+            <!-- "More" dropdown -->
+            <div id="moreMenu" class="popover popover-anchor" role="menu" aria-hidden="true">
+              <button type="button" class="menu-item" role="menuitem" data-menu="refresh"><span data-icon="refresh"></span>Refresh weather</button>
+              <button type="button" class="menu-item" role="menuitem" data-menu="units"><span data-icon="thermometer"></span><span id="unitMenuItem">Switch to °C</span></button>
+              <button type="button" class="menu-item" role="menuitem" data-menu="about"><span data-icon="info"></span>About this dashboard</button>
+            </div>
+
+            <!-- Feedback popover -->
+            <div id="feedbackPop" class="popover popover-anchor feedback" aria-hidden="true">
+              <p class="feedback-title">How is the weather looking?</p>
+              <div class="feedback-faces">
+                <button type="button" class="face-btn" data-face="Not great" aria-label="Not great"><span data-icon="frown"></span></button>
+                <button type="button" class="face-btn" data-face="It's okay" aria-label="It's okay"><span data-icon="meh"></span></button>
+                <button type="button" class="face-btn" data-face="Love it" aria-label="Love it"><span data-icon="happy"></span></button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </header>
+
+      <!-- Current weather -->
+      <section class="hero px-4 pt-5 pb-7 text-center lg:pt-[22px] lg:pb-[34px]" aria-live="polite">
+        <h1 class="hero-city fade-item" id="cityName" style="--i:0">Ōsumi, Wakayama</h1>
+        <div class="hero-temp fade-item" style="--i:1"><span id="currentTemp" data-value="70">70</span><span class="hero-unit" id="tempUnit">°F</span></div>
+        <div class="hero-cond fade-item" id="conditionLabel" style="--i:2">Moderate Rain</div>
+        <div class="hero-feels fade-item" id="feelsLike" style="--i:3">Feels like 71 °F</div>
+      </section>
+
+      <!-- Dashboard: weekly forecast, hourly chart, information cards -->
+      <section class="dashboard-wrap px-3 pb-6 lg:px-6 lg:pb-8" id="dashboard">
+        <div class="dashboard-grid">
+
+          <aside class="area-week fade-item" style="--i:4" aria-label="7-day forecast">
+            <div class="week-list-wrap glass-card">
+              <div class="week-list" id="weekList" role="tablist" aria-label="7-day forecast"></div>
+            </div>
+          </aside>
+
+          <div class="area-chart glass-card fade-item" style="--i:5">
+            <div class="chart-head"><span>Hourly forecast</span><span id="chartDayLabel">Today</span></div>
+            <div class="chart-scroll"><div id="hourlyChart" class="chart-wrap"></div></div>
+          </div>
+
+          <!-- UV Index -->
+          <article class="glass-card info-card fade-item" style="--i:6" aria-labelledby="uvTitle">
+            <header class="card-head"><span class="card-icon" data-icon="sun"></span><span id="uvTitle">UV Index</span></header>
+            <div class="card-body">
+              <div class="card-value"><span id="uvValue" data-value="2">2</span></div>
+              <div class="card-desc" id="uvDesc">Good</div>
+            </div>
+            <div class="card-foot"><div class="meter"><i id="uvDot" class="meter-dot"></i></div></div>
+          </article>
+
+          <!-- Sun -->
+          <article class="glass-card info-card card-sun fade-item" style="--i:7" aria-labelledby="sunTitle">
+            <header class="card-head"><span class="card-icon" data-icon="sun"></span><span id="sunTitle">Sun</span></header>
+            <div class="sun-dome">
+              <svg viewBox="0 0 200 100" preserveAspectRatio="none" aria-hidden="true">
+                <defs>
+                  <linearGradient id="domeGrad" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0" stop-color="#fff" stop-opacity=".34" />
+                    <stop offset="1" stop-color="#fff" stop-opacity=".05" />
+                  </linearGradient>
+                </defs>
+                <path d="M2 100A98 100 0 0 1 198 100Z" fill="url(#domeGrad)" />
+                <path d="M2 100A98 100 0 0 1 198 100" fill="none" stroke="rgba(255,255,255,.28)" stroke-width="1" vector-effect="non-scaling-stroke" />
+              </svg>
+              <span id="sunMarker" class="sun-marker">
+                <span class="sun-marker-day" data-wicon="sun"></span>
+                <span class="sun-marker-night" data-wicon="moon"></span>
+              </span>
+            </div>
+            <div class="sun-times">
+              <div class="sun-time"><span class="sun-time-label"><i data-icon="sunrise"></i>Sunrise</span><span id="sunriseTime">6:07 AM</span></div>
+              <div class="sun-time text-right"><span class="sun-time-label">Sunset<i data-icon="sunset"></i></span><span id="sunsetTime">5:19 PM</span></div>
+            </div>
+          </article>
+
+          <!-- Humidity -->
+          <article class="glass-card info-card fade-item" style="--i:8" aria-labelledby="humTitle">
+            <header class="card-head"><span class="card-icon" data-icon="droplet"></span><span id="humTitle">Humidity</span></header>
+            <div class="card-body ring-body">
+              <svg viewBox="0 0 100 100" class="ring" aria-hidden="true">
+                <circle class="ring-track" cx="50" cy="50" r="40" transform="rotate(135 50 50)" />
+                <circle class="ring-progress" id="humProgress" cx="50" cy="50" r="40" transform="rotate(135 50 50)" />
+                <text class="ring-text" x="50" y="50"><tspan id="humValue" data-value="69">69</tspan><tspan class="ring-unit" dx="1">%</tspan></text>
+              </svg>
+            </div>
+          </article>
+
+          <!-- Wind -->
+          <article class="glass-card info-card fade-item" style="--i:9" aria-labelledby="windTitle">
+            <header class="card-head"><span class="card-icon" data-icon="wind"></span><span id="windTitle">Wind</span></header>
+            <div class="card-body ring-body">
+              <svg viewBox="0 0 100 100" class="ring" aria-hidden="true">
+                <circle class="ring-track ring-track-full" cx="50" cy="50" r="40" />
+                <g id="windPointer" class="wind-pointer">
+                  <line x1="50" y1="26" x2="50" y2="15" />
+                  <path class="wind-arrow" d="M50 9.5l-4.5 7h9z" />
+                </g>
+                <text class="ring-text" x="50" y="50"><tspan id="windDeg">225</tspan><tspan class="ring-unit" dx="1">°</tspan></text>
+                <text class="ring-sub" x="50" y="65" id="windDir">SW</text>
+              </svg>
+            </div>
+            <div class="card-foot wind-speed" id="windSpeed">8 mph</div>
+          </article>
+
+          <!-- Air Quality -->
+          <article class="glass-card info-card fade-item" style="--i:10" aria-labelledby="aqiTitle">
+            <header class="card-head"><span class="card-icon" data-icon="leaf"></span><span id="aqiTitle">Air Quality</span></header>
+            <div class="card-body">
+              <div class="card-value"><span id="aqiValue" data-value="38">38</span></div>
+              <div class="card-desc" id="aqiDesc">Good</div>
+            </div>
+            <div class="card-foot"><div class="meter"><i id="aqiDot" class="meter-dot"></i></div></div>
+          </article>
+
+          <!-- Pressure -->
+          <article class="glass-card info-card fade-item" style="--i:11" aria-labelledby="pressureTitle">
+            <header class="card-head"><span class="card-icon" data-icon="gauge"></span><span id="pressureTitle">Pressure</span></header>
+            <div class="card-body">
+              <div class="card-value card-value-unit"><span id="pressureValue" data-value="1012">1012</span><span class="value-unit">hPa/mb</span></div>
+            </div>
+            <div class="card-foot trend" id="pressureTrend"><span class="trend-icon" id="trendIcon"></span><span id="trendLabel">Steady</span></div>
+          </article>
+
+        </div>
+      </section>
+    </section>
+
+    <!-- Shown after the window is "closed" with the × control -->
+    <button type="button" id="reopenBtn" class="reopen-btn"><span data-wicon="partly"></span>Reopen weather</button>
+  </div>
+
+  <!-- Water droplets sitting on the glass, rendered above the UI -->
+  <canvas id="dropsCanvas" aria-hidden="true"></canvas>
+
+<!-- ======================================================================
+     Overlays: scrim, drawers, modal, toast
+     ====================================================================== -->
+<div id="overlay" class="overlay"></div>
+
+<aside id="locationsDrawer" class="drawer drawer-left" role="dialog" aria-modal="true" aria-label="Locations" aria-hidden="true">
+  <header class="drawer-head">
+    <h2 class="drawer-title">Locations</h2>
+    <button type="button" class="icon-btn" data-action="close" aria-label="Close"><span data-icon="x"></span></button>
+  </header>
+  <div class="px-4 pb-3">
+    <input type="text" id="locationFilter" class="field" placeholder="Filter places" autocomplete="off" spellcheck="false" />
+  </div>
+  <ul class="drawer-list" id="locationList"></ul>
+  <p class="drawer-note px-4">Tip: press <kbd>/</kbd> anywhere to jump to the search bar.</p>
+</aside>
+
+<aside id="settingsDrawer" class="drawer drawer-right" role="dialog" aria-modal="true" aria-label="Settings and scenario" aria-hidden="true">
+  <header class="drawer-head">
+    <h2 class="drawer-title">Settings &amp; scenario</h2>
+    <button type="button" class="icon-btn" data-action="close" aria-label="Close"><span data-icon="x"></span></button>
+  </header>
+  <div class="drawer-scroll p-4">
+    <section class="drawer-section">
+      <h3 class="section-title">Weather scenario <span class="section-hint">Preview any condition</span></h3>
+      <div class="chip-grid chip-grid-2" id="scenarioWeather"></div>
+    </section>
+    <section class="drawer-section">
+      <h3 class="section-title">Time of day</h3>
+      <div class="chip-grid chip-grid-4" id="scenarioTime"></div>
+    </section>
+    <section class="drawer-section">
+      <h3 class="section-title">Units</h3>
+      <div class="segmented" id="unitSwitch" role="group" aria-label="Temperature unit">
+        <button type="button" data-unit="F" class="is-active">°F</button>
+        <button type="button" data-unit="C">°C</button>
+      </div>
+    </section>
+    <section class="drawer-section">
+      <h3 class="section-title">Effects</h3>
+      <label class="switch-row" for="reduceToggle">
+        <span class="switch-text">Reduce motion<small>Pause particles and background animations</small></span>
+        <span class="switch"><input type="checkbox" id="reduceToggle" /><i></i></span>
+      </label>
+    </section>
+    <button type="button" class="btn-primary w-full" data-action="refresh"><span data-icon="refresh"></span>Refresh weather</button>
+    <p class="drawer-note">All weather information is local mock data. No API requests, no backend, no tracking.</p>
+  </div>
+</aside>
+
+<div id="modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle" aria-hidden="true">
+  <div class="modal-card">
+    <header class="drawer-head">
+      <h2 class="drawer-title" id="modalTitle">About</h2>
+      <button type="button" class="icon-btn" data-action="close" aria-label="Close"><span data-icon="x"></span></button>
+    </header>
+    <div class="modal-body" id="modalBody"></div>
+  </div>
+</div>
+
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <!-- Project scripts (order matters: data → icons → effects → app) -->
+  <script src="js/mock-data.js"></script>
+  <script src="js/icons.js"></script>
+  <script src="js/weather-effects.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
